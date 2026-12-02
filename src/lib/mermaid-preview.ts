@@ -253,27 +253,27 @@ function prefixSelectors(prelude: string, scope: string): string {
 /**
  * 把一段 SVG 里的 `<style>` 内容做 CSS scoping。
  *
- * 用 DOMParser 解析后再改写，避免用正则去匹配 HTML。
+ * ⚠️ **不能用 `DOMParser(..., 'image/svg+xml')` 解析后再改写**（2026-12-02 真机 bug）：
+ * mermaid 在 `foreignObject` 里输出的是**非自闭合**的 HTML 标签（如 `<p>执<br>行</p>`），
+ * XML 解析器会报 `Opening and ending tag mismatch: br line 1 and p`，把 `<br>` 之后的
+ * 文本节点整个吞掉（图上只剩「执」，「行」丢失）。也曾尝试按 `text/html` 解析，但那会
+ * 把 SVG 元素小写化、丢掉命名空间，同样破坏图形。
+ *
+ * 因此这里**只用正则替换 `<style>…</style>` 的内容**：正则只匹配成对 `<style>` 标签，
+ * 不碰 `foreignObject` 内的任何 HTML —— 那里的内容是 mermaid 的 htmlLabels 产物，
+ * 必须原样保留。`scopeMermaidCss` 自带括号深度扫描（不会误伤 @keyframes 体内的 `0%`），
+ * 所以把它的输出整段塞回 `<style>` 是安全的。
+ *
  * @param svgHtml SVG 字符串
  * @param scope 作用域选择器
  * @returns 处理后的 SVG 字符串
  */
 export function scopeSvgStyles(svgHtml: string, scope: string): string {
   if (!svgHtml.includes('<style')) return svgHtml;
-
-  const doc = new DOMParser().parseFromString(svgHtml, 'image/svg+xml');
-  const styles = doc.querySelectorAll('style');
-  if (styles.length === 0) return svgHtml;
-
-  for (const style of Array.from(styles)) {
-    const raw = style.textContent ?? '';
-    if (raw.trim() === '') continue;
-    style.textContent = scopeMermaidCss(raw, scope);
-  }
-
-  const svg = doc.querySelector('svg');
-  if (!svg) return svgHtml;
-  return svg.outerHTML;
+  return svgHtml.replace(
+    /<style([^>]*)>([\s\S]*?)<\/style>/gi,
+    (_m, attrs: string, css: string) => `<style${attrs}>${scopeMermaidCss(css, scope)}</style>`,
+  );
 }
 
 /**

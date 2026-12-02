@@ -86,6 +86,22 @@ export function sanitizeCssValue(css: string): string {
 // 白名单（显式，不用 USE_PROFILES）
 // ──────────────────────────────────────────────
 
+/**
+ * `<font color="…">` 评估结论（R2, 2026-12-02）：**不支持**。
+ *
+ * 理由：
+ * 1. `<font>` 是 HTML4 废弃标签，现代标准不推荐使用。
+ * 2. 放行 `color` 属性需将其加入全局 `SVG_ALLOWED_ATTR`，影响**所有**元素
+ *    （不止 font），扩大了属性白名单的安全面。
+ * 3. 等价能力**已可用**：`<span style="color:red">文字</span>` —— `span` 已在
+ *    白名单、`style` 属性已在白名单且经 `sanitizeCssValue()` 收敛（去除外联
+ *    url() / expression() / @import），功能完全等价且安全面更窄。
+ * 4. `color` 属性值本身无脚本执行面（浏览器按颜色值解析，不走 CSS/JS 管道），
+ *    但"无脚本面"不等于"应放行"——可用已有安全路径达成同等效果时不应扩面。
+ *
+ * 用户如需彩色文字，推荐 `<span style="color:#e8e8e8">文字</span>`。
+ */
+
 /** mermaid 11 种保留图实际用到的标签 ∪ 安全余量 */
 export const SVG_ALLOWED_TAGS: string[] = [
   // 根与结构
@@ -100,8 +116,12 @@ export const SVG_ALLOWED_TAGS: string[] = [
   'filter', 'fedropshadow', 'fegaussianblur', 'feoffset', 'femerge',
   'femergenode', 'feblend', 'fecolormatrix', 'feflood', 'fecomposite',
   // foreignObject 与其中的 HTML 子集（mermaid htmlLabels 依赖）
+  // 基础结构标签
   'foreignobject', 'div', 'span', 'p', 'br', 'b', 'i', 'em', 'strong',
   'sub', 'sup', 'ul', 'ol', 'li', 'a', 'img',
+  // 无害内联标签（R2 补齐 2026-12-02）：无脚本执行面、无需新增危险属性。
+  // u=下划线, small=小字, code=等宽, mark=高亮, del/s=删除线, kbd=键盘输入
+  'u', 'small', 'code', 'mark', 'del', 's', 'kbd',
 ];
 
 /** mermaid 11 种保留图实际用到的属性 ∪ 安全余量 */

@@ -682,6 +682,22 @@ html, body, #root {
   color: var(--mf-text-muted);
 }
 
+/*
+ * 插件版（非 desktop）文件路径显示（R4 修复 2026-12-02）：
+ * 此前 `.file-path-text` 无任何定义 → 长路径撑破 `.status-bar` 固定 28px。
+ * 补齐与 `.file-path-btn` 等效的单行省略样式，保证高度稳定。
+ * 桌面版走 `.file-path-btn`（按钮 + Reveal in Finder），不受影响。
+ */
+.file-path-text {
+  font-size: 12px;
+  color: var(--mf-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+  display: inline-block;
+}
+
 /* ===== Welcome Screen ===== */
 .welcome-screen {
   display: flex;

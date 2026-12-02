@@ -215,6 +215,35 @@ describe('R1 scopeSvgStyles', () => {
     const svg = '<svg><g/></svg>';
     expect(scopeSvgStyles(svg, '.x')).toBe(svg);
   });
+
+  /**
+   * 回归（2026-12-02 真机点测）：mermaid 真实输出在 foreignObject 里写
+   * **非自闭合**的 `<p>执<br>行</p>`。旧实现用 `DOMParser(..., 'image/svg+xml')`
+   * 按 XML 解析，报 `Opening and ending tag mismatch: br line 1 and p`，
+   * 吞掉 `<br>` 后的「行」→ 图上只剩「执」。这是 QA 探针用 `innerHTML` 直灌
+   * 跳过本函数而漏掉的真机 bug。修复后只正则改 `<style>`，不碰 foreignObject。
+   */
+  it('preserves non-self-closing <br> inside foreignObject while scoping <style>', () => {
+    const scope = '.preview-mermaid[data-mermaid-scope="mm-br"]';
+    const svg =
+      '<svg viewBox="0 0 100 50" xmlns="http://www.w3.org/2000/svg">'
+      + '<style>.node rect{fill:#fff}</style>'
+      + '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><p>执<br>行</p></div></foreignObject>'
+      + '</svg>';
+
+    const out = scopeSvgStyles(svg, scope);
+
+    // 断言 1：foreignObject 里的内联 HTML 片段原样保留（「行」没被吞）
+    expect(out).toContain('<p>执<br>行</p>');
+    // 断言 2：<style> 内容确实被 scope
+    expect(out).toContain(`${scope} .node rect{fill:#fff}`);
+
+    // 断言 3（关键，防假回归）：塞进真实 HTML 容器后「执行」两字都在。
+    // 旧 DOMParser 实现下「行」已被吞 → textContent 只有「执」→ 本条变红。
+    const host = document.createElement('div');
+    host.innerHTML = out;
+    expect(host.textContent).toContain('执行');
+  });
 });
 
 // ──────────────────────────────────────────────

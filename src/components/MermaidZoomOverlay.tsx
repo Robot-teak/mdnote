@@ -32,7 +32,11 @@
  * 不再依赖 flex 的居中行为。
  *
  * 平移：鼠标**按住图面拖动**（光标 grab / grabbing，拖拽时禁用过渡），
- * 位移钳制在**一个视口尺寸**内（保证图面中心不离开视口，拖不丢）；Reset 同样能拉回来。
+ * 位移钳制按「图的当前视觉尺寸 vs 视口」计算 ——
+ * 图比视口大时可拖到任意边缘进入视口（含对齐远端边缘），图比视口小时
+ * 在视口内自由移动但不超出；两种情况统一为
+ * `min = min(0, viewport − visualSize)`、`max = max(0, viewport − visualSize)`，
+ * 保证图面始终与视口有重叠（拖不丢）；Reset 同样能拉回来。
  *
  * 传入的 `svgHtml` 已由 UI 层把 `<style>` 重新作用域到
  * {@link MERMAID_ZOOM_BODY_CLASS}（浮层容器），因此这里直接内联即可，
@@ -112,8 +116,6 @@ const PANEL_FRAME = 2 + BODY_PAD;
  * 实测最少要 306px；面板改成恒定 90vw 后，极窄窗口的兜底策略也在那里（最多退到 98vw，
  * 绝不撑破视口，以保证「点非弹窗区域关闭」这个出口始终存在）。
  */
-/** 平移边界兜底值（px）：仅在拿不到 body 尺寸时使用；正常走视口尺寸约束 */
-const MAX_PAN = 2000;
 
 /** 视图状态：缩放 + 平移。平移量是**body 局部坐标**下的 px（画布原点相对 body 左上角） */
 interface ViewState {
@@ -174,6 +176,11 @@ export default function MermaidZoomOverlay({ state, onClose, onDownload }: Merma
   /** 图的固有尺寸（viewBox）：null = 还没量到（此时舞台不设尺寸，等下一帧） */
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   /**
+   * `natural` 的 ref 镜像：`onPointerMove` 的 useCallback 依赖列表为空（避免拖动中
+   * 因 state 变化重建回调），通过 ref 读取最新固有尺寸来计算钳制边界。
+   */
+  const naturalRef = useRef<{ w: number; h: number } | null>(null);
+  /**
    * 当前「刚好铺满可用空间」的视图（缩放 + 居中平移）；Reset 直接还原**这个对象**，
    * 所以「Reset 后的 scale 与打开时完全一致」是**构造性保证**，不是靠两次算得一样。
    */
@@ -227,6 +234,7 @@ export default function MermaidZoomOverlay({ state, onClose, onDownload }: Merma
     setView({ scale: 1, x: 0, y: 0 });
     setDragging(false);
     setNatural(null);
+    naturalRef.current = null;
     fitRef.current = { scale: 1, x: 0, y: 0 };
 
     // ⚠️ 这里**只量尺寸**，不算 fit：此时 SVG 刚进 DOM，量到的才是 viewBox 真值；
@@ -236,7 +244,10 @@ export default function MermaidZoomOverlay({ state, onClose, onDownload }: Merma
       const svg = bodyRef.current?.querySelector('svg');
       if (!svg) return;
       const size = readNaturalSize(svg);
-      if (size) setNatural(size);
+      if (size) {
+        naturalRef.current = size;
+        setNatural(size);
+      }
     };
     const raf = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(raf);
@@ -393,16 +404,31 @@ export default function MermaidZoomOverlay({ state, onClose, onDownload }: Merma
   const onPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
     if (!d.active) return;
-    // 边界约束按**视口尺寸**算（不是固定 4000px）：最多平移一个视口，
-    // 保证图面中心始终留在视口内 —— 拖不丢；再配 Reset 兜底。
     const body = bodyRef.current;
-    const limitX = body ? body.clientWidth : MAX_PAN;
-    const limitY = body ? body.clientHeight : MAX_PAN;
-    setView((v) => ({
-      ...v,
-      x: clamp(d.baseX + (e.clientX - d.startX), -limitX, limitX),
-      y: clamp(d.baseY + (e.clientY - d.startY), -limitY, limitY),
-    }));
+    const bw = body ? body.clientWidth : Math.max(window.innerWidth * PANEL_RATIO, 1);
+    const bh = body ? body.clientHeight : Math.max(window.innerHeight * PANEL_RATIO, 1);
+    const nat = naturalRef.current;
+    setView((v) => {
+      // 图的当前视觉尺寸 = 自然尺寸 × 缩放比（transform: scale 的视觉投影）
+      const visW = nat ? nat.w * v.scale : 0;
+      const visH = nat ? nat.h * v.scale : 0;
+      // 钳制边界按「图的视觉尺寸 vs 视口」计算：
+      // - 图比视口大（visW > bw）：min = bw − visW（负），max = 0
+      //   → 可把图的左边缘拖到视口左端（x=0，看左半部分），也可把右边缘拖到视口右端
+      //     （x = bw−visW，看右半部分），任意边缘均可进入视口。
+      // - 图比视口小（visW ≤ bw）：min = 0，max = bw − visW
+      //   → 图在视口内自由移动但不超出视口边界。
+      // 两种情况统一为 min(0, bw−visW) / max(0, bw−visW)，保证图面始终与视口有重叠（拖不丢）。
+      const minX = Math.min(0, bw - visW);
+      const maxX = Math.max(0, bw - visW);
+      const minY = Math.min(0, bh - visH);
+      const maxY = Math.max(0, bh - visH);
+      return {
+        ...v,
+        x: round2(clamp(d.baseX + (e.clientX - d.startX), minX, maxX)),
+        y: round2(clamp(d.baseY + (e.clientY - d.startY), minY, maxY)),
+      };
+    });
   }, []);
 
   const endDrag = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {

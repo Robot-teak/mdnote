@@ -150,8 +150,8 @@ MDnote maintains **two independent version lines**:
 
 | Product | Version | Tag Prefix | Release Example |
 |---------|---------|-----------|-----------------|
-| Desktop | 0.5.x | `desktop-v*` | `desktop-v0.5.0` |
-| Chrome Extension | 0.3.x | `extension-v*` | `extension-v0.3.0` |
+| Desktop | 0.5.x | `desktop-v*` | `desktop-v0.5.1` |
+| Chrome Extension | 0.3.x | `extension-v*` | `extension-v0.3.1` |
 
 Shared code changes flow to both products automatically. Each product is released independently — a desktop release does not force an extension release and vice versa.
 
