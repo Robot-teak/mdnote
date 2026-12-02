@@ -63,6 +63,8 @@ brain/
 
 # Iteration deliverables — kept locally, NOT published
 deliverables/
+src/spike/
+docs/
 
 # Python cache (icon generation scripts)
 __pycache__/
